@@ -1,0 +1,9 @@
+{
+  "name": "undrift",
+  "version": "1.0.0",
+  "description": "Deterministic cross-artifact truth verifier for docs, AI agent skills, configs, and agent completion claims.",
+  "author": {
+    "name": "Berkan Sal",
+    "url": "https://github.com/Uhudsavasindankacanokcu2"
+  }
+}

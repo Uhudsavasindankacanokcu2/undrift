@@ -1,0 +1,29 @@
+{
+  "name": "undrift",
+  "version": "1.0.0",
+  "description": "Deterministic cross-artifact truth verifier for docs, AI agent skills, configs, and agent completion claims.",
+  "author": {
+    "name": "Berkan Sal",
+    "url": "https://github.com/Uhudsavasindankacanokcu2"
+  },
+  "homepage": "https://github.com/Uhudsavasindankacanokcu2/undrift",
+  "repository": "https://github.com/Uhudsavasindankacanokcu2/undrift",
+  "license": "MIT",
+  "keywords": ["drift", "verification", "ai-agents", "mcp", "sarif", "rust"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Undrift",
+    "shortDescription": "Deterministic doc-vs-code and agent-claim truth gate",
+    "longDescription": "Verify README, AGENTS.md, SKILL.md, .env.example, manifests, and AI agent completion claims against actual repository code in under 5 ms with zero dependencies.",
+    "developerName": "Berkan Sal",
+    "category": "Productivity",
+    "capabilities": ["Skills", "MCP Server"],
+    "websiteURL": "https://github.com/Uhudsavasindankacanokcu2/undrift",
+    "defaultPrompt": [
+      "Check this repository for broken links, ghost CLI flags, and env drift.",
+      "Verify every file path and flag claim in this PR summary against disk."
+    ],
+    "brandColor": "#d97706",
+    "logo": "./assets/logo.png"
+  }
+}

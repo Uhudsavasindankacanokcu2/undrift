@@ -1,0 +1,9 @@
+---
+description: Verify docs, skills, manifests, and completion claims against live source code with undrift
+alwaysApply: false
+---
+
+# undrift truth gate
+
+1. After editing code, CLI flags, env vars, or docs, run `undrift check --fail-on medium .`.
+2. Before publishing a PR description or handoff summary, verify cited paths, lines, flags, and commands with `undrift claim -`.

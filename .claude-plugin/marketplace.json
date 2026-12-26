@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "undrift",
+  "description": "Zero-dependency Rust verifier for doc drift, stale agent skills, and hallucinated agent claims.",
+  "owner": {
+    "name": "Berkan Sal",
+    "url": "https://github.com/Uhudsavasindankacanokcu2"
+  },
+  "plugins": [
+    {
+      "name": "undrift",
+      "description": "Catch broken paths, phantom npm/make scripts, unknown CLI flags, env parity drift, and false agent claims in under 5 ms.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
