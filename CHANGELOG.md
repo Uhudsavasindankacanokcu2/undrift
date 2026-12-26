@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.0 — 2026-12-26
+
+- Added `DRIFT-ROUTE` cross-checking OpenAPI (`openapi.yaml`/`openapi.json`) and documented HTTP endpoints against Go, Rust, JS/TS, and Python route registrations.
+- Added `undrift check --fix-lines [--dry-run]` to repair shifted symbol `#Lstart-Lend` anchors and out-of-range line citations automatically.
+- Added `undrift hook stop` (deterministic Claude Code / Codex / Cursor Stop-hook hallucination blocker with `stop_hook_active` loop guard) and `undrift hook pre-commit`.
+- Added `--format github` workflow annotations, negative-existence prose guard, composite GitHub Action (`action.yml`), `.pre-commit-hooks.yaml`, and `Dockerfile`.
+
 ## v1.0.0 — 2026-12-26
 
 - Initial release of `undrift` as a single zero-dependency Rust binary.

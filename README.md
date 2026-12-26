@@ -33,7 +33,9 @@ Markdown linters check formatting. Compilers check source files. Neither checks 
 4. **`DRIFT-ENV`:** cross-checks environment variables read in production code against `.env.example` and Dockerfiles to catch undocumented required vars and dead keys.
 5. **`DRIFT-VERSION`:** detects version skew across `Cargo.toml`, `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`, and `plugin.yaml`.
 6. **`DRIFT-SKILL`:** checks `SKILL.md` YAML frontmatter completeness (`name`, `description`).
-7. **`undrift claim`:** pipes any AI agent reply, handoff card, or PR body via stdin and verifies every backticked file path, `file:line`, `--flag`, `ENV_VAR`, build script, and `Symbol()` call against disk — exiting `1` on any hallucinated claim.
+7. **`DRIFT-ROUTE`:** extracts registered HTTP handlers across Go, Rust, JS/TS, and Python and cross-checks `openapi.yaml`/`openapi.json` and documented HTTP endpoints.
+8. **`--fix-lines` & `--format github`:** repairs shifted `#Lstart-Lend` symbol anchors in place (`--dry-run` preview) and emits native GitHub Actions `::error`/`::warning` PR annotations.
+9. **`undrift claim` & `undrift hook stop`:** verifies AI agent replies and PR bodies against live disk state — or blocks hallucinated references automatically in Claude Code / Codex / Cursor `Stop` hooks with loop protection (`stop_hook_active`).
 
 <p align="center">
   <img src="assets/console.svg" alt="undrift verification surface and rules overview" width="880">
@@ -93,18 +95,35 @@ cargo install --git https://github.com/Uhudsavasindankacanokcu2/undrift
 ## Quick usage
 
 ```sh
-# 1. Audit docs, agent skills, .env.example, and manifests against source code
+# 1. Audit docs, agent skills, routes, .env.example, and manifests against source code
 undrift check --fail-on medium .
 
-# 2. Emit SARIF 2.1.0 for GitHub Code Scanning
+# 2. Preview or repair shifted #Lstart-Lend documentation anchors automatically
+undrift check --fix-lines --dry-run .
+
+# 3. Emit GitHub Actions annotations or SARIF 2.1.0 for Code Scanning
+undrift check --format github --fail-on medium .
 undrift check --format sarif .
 
-# 3. Verify an AI agent's reply or PR summary against the live workspace
+# 4. Verify an AI agent's reply or PR summary against the live workspace
 cat pr_body.md | undrift claim - --dir .
 
-# 4. Inspect ground-truth repository facts as JSON
+# 5. Run as a Claude Code / Codex Stop-hook hallucination blocker or pre-commit gate
+undrift hook stop --dir .
+undrift hook pre-commit --dir .
+
+# 6. Inspect ground-truth repository facts as JSON
 undrift facts .
 
-# 5. Offline self-verification suite (10 checks)
+# 7. Offline self-verification suite (13 checks)
 undrift test
+```
+
+### GitHub Action
+
+```yaml
+- uses: Uhudsavasindankacanokcu2/undrift@v1.1.0
+  with:
+    fail-on: medium
+    check-pr-body: "true"
 ```

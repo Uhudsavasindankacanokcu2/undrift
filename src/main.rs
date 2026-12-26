@@ -8,10 +8,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use undrift::checks::{run_checks, Severity};
 use undrift::claim::verify_claims;
 use undrift::facts::extract_facts;
+use undrift::fix::fix_line_anchors;
+use undrift::hook::{evaluate_stop_hook, run_pre_commit_hook, run_stop_hook_stdin};
 use undrift::mcp::serve;
 use undrift::sarif::{
-    render_claim_json, render_claim_text, render_facts_json, render_findings_json,
-    render_findings_sarif, render_findings_text,
+    render_claim_json, render_claim_text, render_facts_json, render_findings_github,
+    render_findings_json, render_findings_sarif, render_findings_text,
 };
 use undrift::walk::walk_repo;
 
@@ -29,6 +31,7 @@ fn main() {
     let code = match sub {
         "check" => cmd_check(rest),
         "claim" => cmd_claim(rest),
+        "hook" => cmd_hook(rest),
         "facts" => cmd_facts(rest),
         "bench" => cmd_bench(rest),
         "mcp" => cmd_mcp(rest),
@@ -55,8 +58,9 @@ fn print_usage() {
         "undrift — deterministic cross-artifact truth & agent-claim verifier
 
 Usage:
-  undrift check [dir]        [--format text|json|sarif] [--fail-on low|medium|high]
+  undrift check [dir]        [--format text|json|sarif|github] [--fail-on low|medium|high] [--fix-lines] [--dry-run]
   undrift claim [file|-]     [--dir .] [--json]
+  undrift hook <stop|pre-commit> [--dir .]
   undrift facts [dir]        [--json]
   undrift bench [dir]        [--json]
   undrift mcp                [--dir .]
@@ -69,6 +73,8 @@ fn cmd_check(args: &[String]) -> i32 {
     let mut dir = ".".to_string();
     let mut format = "text".to_string();
     let mut fail_on: Option<Severity> = None;
+    let mut fix_lines = false;
+    let mut dry_run = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -91,6 +97,14 @@ fn cmd_check(args: &[String]) -> i32 {
                 dir = args[i + 1].clone();
                 i += 2;
             }
+            "--fix-lines" => {
+                fix_lines = true;
+                i += 1;
+            }
+            "--dry-run" => {
+                dry_run = true;
+                i += 1;
+            }
             s if !s.starts_with('-') => {
                 dir = s.to_string();
                 i += 1;
@@ -110,11 +124,32 @@ fn cmd_check(args: &[String]) -> i32 {
         }
     };
     let facts = extract_facts(&walk);
+
+    if fix_lines {
+        match fix_line_anchors(Path::new(&dir), &walk, &facts, dry_run) {
+            Ok(changes) => {
+                if changes.is_empty() {
+                    println!("undrift fix-lines: all line anchors are already valid.");
+                } else {
+                    for c in &changes {
+                        println!("{c}");
+                    }
+                }
+                return 0;
+            }
+            Err(e) => {
+                eprintln!("undrift fix-lines: {e}");
+                return 1;
+            }
+        }
+    }
+
     let findings = run_checks(&walk, &facts);
 
     let out = match format.as_str() {
         "json" => render_findings_json(&dir, facts.files.len(), &findings),
         "sarif" => render_findings_sarif(VERSION, &findings),
+        "github" => render_findings_github(&findings),
         _ => render_findings_text(&dir, facts.files.len(), &findings),
     };
     print!("{out}");
@@ -125,6 +160,43 @@ fn cmd_check(args: &[String]) -> i32 {
         }
     }
     0
+}
+
+fn cmd_hook(args: &[String]) -> i32 {
+    let mut dir = ".".to_string();
+    let mut mode = "stop".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dir" if i + 1 < args.len() => {
+                dir = args[i + 1].clone();
+                i += 2;
+            }
+            "stop" | "pre-commit" => {
+                mode = args[i].clone();
+                i += 1;
+            }
+            other => {
+                eprintln!("undrift hook: unknown argument '{other}'");
+                return 1;
+            }
+        }
+    }
+    if dir == "." {
+        if let Ok(p) = env::var("CLAUDE_PROJECT_DIR") {
+            if !p.trim().is_empty() {
+                dir = p;
+            }
+        } else if let Ok(p) = env::var("CURSOR_PROJECT_DIR") {
+            if !p.trim().is_empty() {
+                dir = p;
+            }
+        }
+    }
+    match mode.as_str() {
+        "pre-commit" => run_pre_commit_hook(&dir),
+        _ => run_stop_hook_stdin(&dir),
+    }
 }
 
 fn cmd_claim(args: &[String]) -> i32 {
@@ -334,12 +406,16 @@ fn cmd_self_test() -> i32 {
     write(".env.example", "STALE_VAR=1\n");
     write(
         "src/lib.rs",
-        "use std::env;\npub fn VerifyToken() -> bool {\n    let _ = env::var(\"APP_SIGNING_KEY\");\n    let _ = [\"--dir\", \"--json\", \"--fail-on\"];\n    true\n}\n",
+        "use std::env;\npub fn VerifyToken() -> bool {\n    let _ = env::var(\"APP_SIGNING_KEY\");\n    let _ = [\"--dir\", \"--json\", \"--fail-on\"];\n    app.route(\"/api/v1/health\", get(health));\n    app.route(\"/api/v1/tokens\", post(create));\n    true\n}\n",
+    );
+    write(
+        "openapi.yaml",
+        "openapi: 3.0.0\npaths:\n  /api/v1/ghost:\n    get:\n      summary: missing\n",
     );
     write("skills/demo/SKILL.md", "# missing frontmatter\n");
     write(
         "README.md",
-        "[dead](src/missing.rs)\n`src/lib.rs:500`\n```sh\nnpm run nope\nmake nope\ncargo build --features nope\napp --ghost-flag\n```\n",
+        "[dead](src/missing.rs)\n[VerifyToken](src/lib.rs#L500)\n```sh\nnpm run nope\nmake nope\ncargo build --features nope\napp --ghost-flag\n```\n",
     );
 
     let walk = walk_repo(&dir).unwrap();
@@ -354,6 +430,7 @@ fn cmd_self_test() -> i32 {
         "DRIFT-ENV",
         "DRIFT-VERSION",
         "DRIFT-SKILL",
+        "DRIFT-ROUTE",
     ] {
         if findings.iter().any(|f| f.rule == rule) {
             passed += 1;
@@ -389,12 +466,37 @@ fn cmd_self_test() -> i32 {
         passed += 1;
     }
 
+    let fixed = fix_line_anchors(&dir, &walk, &facts, false).unwrap_or_default();
+    if fixed.len() == 1
+        && fs::read_to_string(dir.join("README.md"))
+            .unwrap_or_default()
+            .contains("src/lib.rs#L2")
+    {
+        passed += 1;
+    }
+
+    let stop_payload =
+        "{\"stop_hook_active\":false,\"last_assistant_message\":\"Updated `src/ghost.rs:9`.\"}";
+    let loop_payload =
+        "{\"stop_hook_active\":true,\"last_assistant_message\":\"Updated `src/ghost.rs:9`.\"}";
+    if evaluate_stop_hook(&dir, stop_payload)
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.contains("\"decision\":\"block\""))
+        && evaluate_stop_hook(&dir, loop_payload)
+            .ok()
+            .flatten()
+            .is_none()
+    {
+        passed += 1;
+    }
+
     let _ = fs::remove_dir_all(&dir);
-    if passed == 10 {
-        println!("undrift test: PASS (10/10 checks: 6 drift rules, claim verify/reject, SARIF 2.1.0, MCP stdio)");
+    if passed == 13 {
+        println!("undrift test: PASS (13/13 checks: 7 drift rules incl. DRIFT-ROUTE, --fix-lines, Stop hook, claim verify/reject, SARIF 2.1.0, MCP stdio)");
         0
     } else {
-        eprintln!("undrift test: FAIL ({passed}/10 checks passed)");
+        eprintln!("undrift test: FAIL ({passed}/13 checks passed)");
         1
     }
 }

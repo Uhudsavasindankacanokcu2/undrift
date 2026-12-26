@@ -1,0 +1,5 @@
+- id: undrift-check
+  name: undrift cross-artifact doc and config truth gate
+  entry: undrift hook pre-commit
+  language: system
+  pass_filenames: false

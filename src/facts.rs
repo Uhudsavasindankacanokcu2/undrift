@@ -21,6 +21,8 @@ pub struct RepoFacts {
     pub dockerfile_env_vars: BTreeSet<String>,
     pub exported_symbols: BTreeSet<String>,
     pub manifest_versions: BTreeMap<String, String>, // rel_path -> version
+    pub code_routes: BTreeSet<String>,               // "METHOD /norm/path"
+    pub openapi_routes: BTreeMap<String, (String, usize)>, // "METHOD /norm/path" -> (file, line)
 }
 
 pub fn extract_facts(walk: &WalkResult) -> RepoFacts {
@@ -184,6 +186,12 @@ fn parse_manifest(rf: &RepoFile, facts: &mut RepoFacts) {
                 }
             }
         }
+        "openapi.yaml" | "openapi.yml" | "swagger.yaml" => {
+            parse_openapi_yaml(rf, facts);
+        }
+        "openapi.json" | "swagger.json" => {
+            parse_openapi_json(rf, facts);
+        }
         _ => {}
     }
 }
@@ -216,6 +224,199 @@ fn parse_code_facts(rf: &RepoFile, facts: &mut RepoFacts) {
         // 3. Exported symbols for claim verification.
         if let Some(sym) = extract_exported_symbol(trim, &rf.rel_path) {
             facts.exported_symbols.insert(sym);
+        }
+
+        // 4. HTTP routes registered in production code.
+        if !is_test {
+            for route in extract_code_routes_from_line(line) {
+                facts.code_routes.insert(route);
+            }
+        }
+    }
+}
+
+pub fn normalize_route_path(raw: &str) -> Option<String> {
+    let clean = raw.trim().split('?').next().unwrap_or("").trim();
+    if !clean.starts_with('/') || clean.len() < 2 || clean.contains(' ') {
+        return None;
+    }
+    let trimmed = clean.trim_end_matches('/');
+    let mut parts = Vec::new();
+    for seg in trimmed.split('/') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg.starts_with(':')
+            || (seg.starts_with('{') && seg.ends_with('}'))
+            || (seg.starts_with('<') && seg.ends_with('>'))
+            || (seg.starts_with('[') && seg.ends_with(']'))
+        {
+            parts.push("{}");
+        } else {
+            parts.push(seg);
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!("/{}", parts.join("/")))
+}
+
+fn extract_code_routes_from_line(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+
+    // Go net/http: HandleFunc("/api/users", ...) or Handle("GET /api/users/{id}", ...)
+    for needle in ["HandleFunc(", "Handle("] {
+        if let Some(pos) = line.find(needle) {
+            if let Some(val) = extract_leading_quoted(&line[pos + needle.len()..]) {
+                let (method, path) = split_method_path(&val);
+                if let Some(norm) = normalize_route_path(path) {
+                    out.push(format!("{method} {norm}"));
+                }
+            }
+        }
+    }
+
+    // Rust Axum: .route("/api/users", get(...).post(...))
+    if let Some(pos) = line.find(".route(") {
+        let rest = &line[pos + 7..];
+        if let Some(val) = extract_leading_quoted(rest) {
+            if let Some(norm) = normalize_route_path(&val) {
+                let low = rest.to_ascii_lowercase();
+                let mut matched_verb = false;
+                for (pat, verb) in [
+                    ("get(", "GET"),
+                    ("post(", "POST"),
+                    ("put(", "PUT"),
+                    ("delete(", "DELETE"),
+                    ("patch(", "PATCH"),
+                ] {
+                    if low.contains(pat) {
+                        out.push(format!("{verb} {norm}"));
+                        matched_verb = true;
+                    }
+                }
+                if !matched_verb {
+                    out.push(format!("ANY {norm}"));
+                }
+            }
+        }
+    }
+
+    // Method-named calls across Go (Gin/Echo/Chi/Fiber), JS/TS (Express/Fastify/Hono), Python (FastAPI/Flask), Rust Actix (#[get(...)])
+    for (needle, verb) in [
+        (".GET(", "GET"),
+        (".POST(", "POST"),
+        (".PUT(", "PUT"),
+        (".DELETE(", "DELETE"),
+        (".PATCH(", "PATCH"),
+        (".get(", "GET"),
+        (".post(", "POST"),
+        (".put(", "PUT"),
+        (".delete(", "DELETE"),
+        (".patch(", "PATCH"),
+        ("#[get(", "GET"),
+        ("#[post(", "POST"),
+        ("#[put(", "PUT"),
+        ("#[delete(", "DELETE"),
+        ("#[patch(", "PATCH"),
+    ] {
+        if let Some(pos) = line.find(needle) {
+            if let Some(val) = extract_leading_quoted(&line[pos + needle.len()..]) {
+                if let Some(norm) = normalize_route_path(&val) {
+                    out.push(format!("{verb} {norm}"));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn split_method_path(raw: &str) -> (&'static str, &str) {
+    let t = raw.trim();
+    for (prefix, verb) in [
+        ("GET ", "GET"),
+        ("POST ", "POST"),
+        ("PUT ", "PUT"),
+        ("DELETE ", "DELETE"),
+        ("PATCH ", "PATCH"),
+    ] {
+        if let Some(rest) = t.strip_prefix(prefix) {
+            return (verb, rest.trim());
+        }
+    }
+    ("ANY", t)
+}
+
+fn parse_openapi_yaml(rf: &RepoFile, facts: &mut RepoFacts) {
+    let mut in_paths = false;
+    let mut cur_path: Option<String> = None;
+    for (idx, line) in rf.content.lines().enumerate() {
+        let ln = idx + 1;
+        let trim = line.trim();
+        if trim.is_empty() || trim.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            in_paths = trim == "paths:";
+            cur_path = None;
+            continue;
+        }
+        if !in_paths {
+            continue;
+        }
+        if let Some(raw_p) = trim.strip_suffix(':') {
+            let unq = raw_p.trim_matches(&['"', '\''][..]);
+            if unq.starts_with('/') {
+                cur_path = normalize_route_path(unq);
+                continue;
+            }
+            if let Some(ref p) = cur_path {
+                let verb = match unq.to_ascii_lowercase().as_str() {
+                    "get" => Some("GET"),
+                    "post" => Some("POST"),
+                    "put" => Some("PUT"),
+                    "delete" => Some("DELETE"),
+                    "patch" => Some("PATCH"),
+                    _ => None,
+                };
+                if let Some(v) = verb {
+                    facts
+                        .openapi_routes
+                        .insert(format!("{v} {p}"), (rf.rel_path.clone(), ln));
+                }
+            }
+        }
+    }
+}
+
+fn parse_openapi_json(rf: &RepoFile, facts: &mut RepoFacts) {
+    let mut cur_path: Option<String> = None;
+    for (idx, line) in rf.content.lines().enumerate() {
+        let ln = idx + 1;
+        let trim = line.trim();
+        if let Some(rest) = trim.strip_prefix("\"/") {
+            if let Some(end) = rest.find('"') {
+                let raw = format!("/{}", &rest[..end]);
+                cur_path = normalize_route_path(&raw);
+                continue;
+            }
+        }
+        if let Some(ref p) = cur_path {
+            for (k, verb) in [
+                ("\"get\":", "GET"),
+                ("\"post\":", "POST"),
+                ("\"put\":", "PUT"),
+                ("\"delete\":", "DELETE"),
+                ("\"patch\":", "PATCH"),
+            ] {
+                if trim.starts_with(k) {
+                    facts
+                        .openapi_routes
+                        .insert(format!("{verb} {p}"), (rf.rel_path.clone(), ln));
+                }
+            }
         }
     }
 }

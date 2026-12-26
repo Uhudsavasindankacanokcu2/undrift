@@ -1,0 +1,32 @@
+name: undrift check
+description: Cross-verify docs, AI agent skills, manifests, routes, and optional PR summaries against live source code
+branding:
+  icon: check-circle
+  color: orange
+
+inputs:
+  path:
+    description: Repository directory to audit
+    default: "."
+  fail-on:
+    description: Minimum severity to fail on (low, medium, high)
+    default: "medium"
+  check-pr-body:
+    description: Verify pull request body claims against the workspace via undrift claim
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Build and run undrift
+      shell: bash
+      env:
+        PR_BODY: ${{ github.event.pull_request.body }}
+      run: |
+        set -eu
+        cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+        BIN="${{ github.action_path }}/target/release/undrift"
+        "$BIN" check --format github --fail-on "${{ inputs.fail-on }}" "${{ inputs.path }}"
+        if [ "${{ inputs.check-pr-body }}" = "true" ] && [ -n "${PR_BODY:-}" ]; then
+          printf '%s\n' "$PR_BODY" | "$BIN" claim - --dir "${{ inputs.path }}"
+        fi

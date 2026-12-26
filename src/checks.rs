@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::facts::RepoFacts;
+use crate::facts::{normalize_route_path, RepoFacts};
 use crate::walk::{FileKind, RepoFile, WalkResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +61,7 @@ pub fn run_checks(walk: &WalkResult, facts: &RepoFacts) -> Vec<Finding> {
 
     check_env_parity(walk, facts, &mut findings);
     check_manifest_versions(facts, &mut findings);
+    check_routes(walk, facts, &mut findings);
 
     findings.sort_by(|a, b| {
         b.severity
@@ -137,43 +138,45 @@ fn check_doc_links_and_paths(rf: &RepoFile, facts: &RepoFacts, out: &mut Vec<Fin
         }
 
         // 2. Check backticked repo-prefixed paths like `src/foo.rs:120` or `internal/auth/jwt.go`
-        for span in extract_backtick_spans(line) {
-            if span.contains(' ') || is_external_or_template(&span) {
-                continue;
-            }
-            let (path_part, cited_line) = split_path_colon_line(&span);
-            if !has_repo_dir_prefix(path_part, facts) {
-                continue;
-            }
-            let clean = path_part.trim_start_matches("./").trim_end_matches('/');
-            if let Some(line_cnt) = facts.files.get(clean) {
-                if let Some(cl) = cited_line {
-                    if *line_cnt > 0 && cl > *line_cnt {
-                        out.push(Finding {
-                            rule: "DRIFT-PATH".to_string(),
-                            severity: Severity::High,
-                            file: rf.rel_path.clone(),
-                            line: ln,
-                            message: format!(
-                                "Cited line {}:{} exceeds file length ({} lines)",
-                                clean, cl, line_cnt
-                            ),
-                            evidence: span.clone(),
-                            suggestion: Some(format!("File currently has {} lines", line_cnt)),
-                        });
-                    }
+        if !has_negative_existence_context(line) {
+            for span in extract_backtick_spans(line) {
+                if span.contains(' ') || is_external_or_template(&span) {
+                    continue;
                 }
-            } else if !facts.dirs.contains(clean) {
-                let sug = closest_file_match(clean, facts);
-                out.push(Finding {
-                    rule: "DRIFT-PATH".to_string(),
-                    severity: Severity::High,
-                    file: rf.rel_path.clone(),
-                    line: ln,
-                    message: format!("Referenced repository path '{}' does not exist", clean),
-                    evidence: span.clone(),
-                    suggestion: sug.map(|s| format!("Did you mean '{}'?", s)),
-                });
+                let (path_part, cited_line) = split_path_colon_line(&span);
+                if !has_repo_dir_prefix(path_part, facts) {
+                    continue;
+                }
+                let clean = path_part.trim_start_matches("./").trim_end_matches('/');
+                if let Some(line_cnt) = facts.files.get(clean) {
+                    if let Some(cl) = cited_line {
+                        if *line_cnt > 0 && cl > *line_cnt {
+                            out.push(Finding {
+                                rule: "DRIFT-PATH".to_string(),
+                                severity: Severity::High,
+                                file: rf.rel_path.clone(),
+                                line: ln,
+                                message: format!(
+                                    "Cited line {}:{} exceeds file length ({} lines)",
+                                    clean, cl, line_cnt
+                                ),
+                                evidence: span.clone(),
+                                suggestion: Some(format!("File currently has {} lines", line_cnt)),
+                            });
+                        }
+                    }
+                } else if !facts.dirs.contains(clean) {
+                    let sug = closest_file_match(clean, facts);
+                    out.push(Finding {
+                        rule: "DRIFT-PATH".to_string(),
+                        severity: Severity::High,
+                        file: rf.rel_path.clone(),
+                        line: ln,
+                        message: format!("Referenced repository path '{}' does not exist", clean),
+                        evidence: span.clone(),
+                        suggestion: sug.map(|s| format!("Did you mean '{}'?", s)),
+                    });
+                }
             }
         }
     }
@@ -443,6 +446,122 @@ fn check_manifest_versions(facts: &RepoFacts, out: &mut Vec<Finding>) {
             });
         }
     }
+}
+
+fn check_routes(walk: &WalkResult, facts: &RepoFacts, out: &mut Vec<Finding>) {
+    if facts.code_routes.is_empty() {
+        return;
+    }
+
+    let route_exists = |method: &str, norm_path: &str| -> bool {
+        facts.code_routes.contains(&format!("{method} {norm_path}"))
+            || facts.code_routes.contains(&format!("ANY {norm_path}"))
+    };
+
+    // 1. Check OpenAPI / Swagger manifest routes against registered code handlers.
+    for (spec_route, (file, ln)) in &facts.openapi_routes {
+        if let Some((method, norm_path)) = spec_route.split_once(' ') {
+            if !route_exists(method, norm_path) {
+                out.push(Finding {
+                    rule: "DRIFT-ROUTE".to_string(),
+                    severity: Severity::High,
+                    file: file.clone(),
+                    line: *ln,
+                    message: format!(
+                        "OpenAPI endpoint '{}' has no matching HTTP handler in source code",
+                        spec_route
+                    ),
+                    evidence: spec_route.clone(),
+                    suggestion: closest_set_match(spec_route, &facts.code_routes)
+                        .map(|s| format!("Did you mean '{}'?", s)),
+                });
+            }
+        }
+    }
+
+    // 2. Check explicit backticked HTTP routes in docs sharing a top-level prefix with code routes.
+    if facts.code_routes.len() < 2 {
+        return;
+    }
+    let mut code_prefixes = BTreeSet::new();
+    for r in &facts.code_routes {
+        if let Some((_, p)) = r.split_once(' ') {
+            if let Some(first) = p.trim_start_matches('/').split('/').next() {
+                if !first.is_empty() {
+                    code_prefixes.insert(first.to_string());
+                }
+            }
+        }
+    }
+
+    for rf in &walk.files {
+        if rf.kind != FileKind::Doc {
+            continue;
+        }
+        let mut in_fence = false;
+        for (idx, line) in rf.content.lines().enumerate() {
+            let ln = idx + 1;
+            if line.trim().starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            for span in extract_backtick_spans(line) {
+                let mut parts = span.split_whitespace();
+                let (Some(verb), Some(raw_path), None) = (parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                if !matches!(verb, "GET" | "POST" | "PUT" | "DELETE" | "PATCH") {
+                    continue;
+                }
+                if is_placeholder(raw_path) || raw_path.contains("...") {
+                    continue;
+                }
+                let Some(norm_path) = normalize_route_path(raw_path) else {
+                    continue;
+                };
+                let first_seg = norm_path
+                    .trim_start_matches('/')
+                    .split('/')
+                    .next()
+                    .unwrap_or("");
+                if !code_prefixes.contains(first_seg) {
+                    continue;
+                }
+                if !route_exists(verb, &norm_path) {
+                    let full = format!("{verb} {norm_path}");
+                    out.push(Finding {
+                        rule: "DRIFT-ROUTE".to_string(),
+                        severity: Severity::High,
+                        file: rf.rel_path.clone(),
+                        line: ln,
+                        message: format!(
+                            "Documented route '{}' is not registered in source code",
+                            span
+                        ),
+                        evidence: span.clone(),
+                        suggestion: closest_set_match(&full, &facts.code_routes)
+                            .map(|s| format!("Did you mean '{}'?", s)),
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn has_negative_existence_context(line: &str) -> bool {
+    let low = line.to_ascii_lowercase();
+    low.contains("does not ship")
+        || low.contains("doesn't ship")
+        || low.contains("not placed at")
+        || low.contains("does not exist")
+        || low.contains("doesn't exist")
+        || low.contains("no root ")
+        || low.contains("removed ")
+        || low.contains("deleted ")
 }
 
 fn check_skill_frontmatter(rf: &RepoFile, out: &mut Vec<Finding>) {

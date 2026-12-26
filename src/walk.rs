@@ -79,6 +79,11 @@ pub fn classify_file(rel: &str) -> FileKind {
             | "dockerfile"
             | "docker-compose.yml"
             | "docker-compose.yaml"
+            | "openapi.yaml"
+            | "openapi.yml"
+            | "openapi.json"
+            | "swagger.yaml"
+            | "swagger.json"
     ) {
         return FileKind::Manifest;
     }

@@ -121,6 +121,24 @@ pub fn render_findings_sarif(version: &str, findings: &[Finding]) -> String {
     out
 }
 
+pub fn render_findings_github(findings: &[Finding]) -> String {
+    let mut out = String::new();
+    for f in findings {
+        let level = match f.severity {
+            Severity::High => "error",
+            Severity::Medium | Severity::Low => "warning",
+        };
+        let msg = f.message.replace('\n', " ");
+        out.push_str(&format!(
+            "::{level} file={},line={},title={}::{msg}\n",
+            f.file,
+            f.line.max(1),
+            f.rule
+        ));
+    }
+    out
+}
+
 pub fn render_claim_text(rep: &ClaimReport) -> String {
     let status = if rep.failed == 0 {
         "VERIFIED"

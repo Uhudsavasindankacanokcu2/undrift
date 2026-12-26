@@ -1,6 +1,8 @@
 pub mod checks;
 pub mod claim;
 pub mod facts;
+pub mod fix;
+pub mod hook;
 pub mod mcp;
 pub mod sarif;
 pub mod walk;
@@ -14,8 +16,10 @@ mod tests {
     use crate::checks::run_checks;
     use crate::claim::verify_claims;
     use crate::facts::extract_facts;
+    use crate::fix::fix_line_anchors;
+    use crate::hook::evaluate_stop_hook;
     use crate::mcp::serve;
-    use crate::sarif::render_findings_sarif;
+    use crate::sarif::{render_findings_github, render_findings_sarif};
     use crate::walk::walk_repo;
 
     fn temp_workspace(tag: &str) -> PathBuf {
@@ -137,6 +141,59 @@ mod tests {
         assert!(
             out_str.contains("VERIFIED"),
             "unexpected MCP reply: {out_str}"
+        );
+
+        let stop_bad = r#"{"stop_hook_active":false,"last_assistant_message":"Edited `src/ghost.rs:9` and added `svc --fake`."}"#;
+        let blocked = evaluate_stop_hook(&dir, stop_bad).unwrap();
+        assert!(
+            blocked
+                .as_deref()
+                .is_some_and(|s| s.contains("\"decision\":\"block\"")),
+            "expected stop hook block: {blocked:?}"
+        );
+        let loop_guard =
+            r#"{"stop_hook_active":true,"last_assistant_message":"Edited `src/ghost.rs:9`."}"#;
+        assert!(evaluate_stop_hook(&dir, loop_guard).unwrap().is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn route_drift_and_fix_lines_work_end_to_end() {
+        let dir = temp_workspace("route-and-fix");
+        write_rel(
+            &dir,
+            "src/server.rs",
+            "pub fn routes() {\n    app.route(\"/api/v1/users/{id}\", get(get_user));\n    app.route(\"/api/v1/health\", get(health));\n}\n\npub fn get_user() {}\n",
+        );
+        write_rel(
+            &dir,
+            "openapi.yaml",
+            "openapi: 3.0.0\npaths:\n  /api/v1/users/{id}:\n    get:\n      summary: ok\n  /api/v1/deleted:\n    post:\n      summary: ghost\n",
+        );
+        write_rel(
+            &dir,
+            "README.md",
+            "See [get_user](src/server.rs#L99) and `POST /api/v1/ghost`.\n",
+        );
+
+        let walk = walk_repo(&dir).unwrap();
+        let facts = extract_facts(&walk);
+        let findings = run_checks(&walk, &facts);
+        assert_eq!(
+            findings.iter().filter(|f| f.rule == "DRIFT-ROUTE").count(),
+            2,
+            "expected 2 DRIFT-ROUTE findings: {findings:?}"
+        );
+        let gh = render_findings_github(&findings);
+        assert!(gh.contains("::error file=openapi.yaml"));
+
+        let fixed = fix_line_anchors(&dir, &walk, &facts, false).unwrap();
+        assert_eq!(fixed.len(), 1, "expected 1 fixed anchor: {fixed:?}");
+        let new_readme = fs::read_to_string(dir.join("README.md")).unwrap();
+        assert!(
+            new_readme.contains("src/server.rs#L6"),
+            "expected shifted anchor updated to #L6: {new_readme}"
         );
 
         let _ = fs::remove_dir_all(&dir);

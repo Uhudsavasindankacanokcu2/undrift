@@ -1,6 +1,6 @@
 {
   "name": "undrift",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Deterministic cross-artifact truth verifier for docs, AI agent skills, configs, and agent completion claims.",
   "author": {
     "name": "Berkan Sal",
