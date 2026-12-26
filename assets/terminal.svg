@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" width="880" height="390">
+  <rect width="880" height="390" rx="14" fill="#14110f"/>
+  <rect x="1" y="1" width="878" height="388" rx="13" fill="none" stroke="#292524" stroke-width="2"/>
+  <rect width="880" height="38" rx="14" fill="#1c1917"/>
+  <circle cx="24" cy="19" r="6" fill="#ef4444"/>
+  <circle cx="44" cy="19" r="6" fill="#f59e0b"/>
+  <circle cx="64" cy="19" r="6" fill="#10b981"/>
+  <text x="440" y="24" text-anchor="middle" fill="#a8a29e" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">undrift — check &amp; claim</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5">
+    <text x="26" y="70" fill="#fbbf24">$ undrift check --fail-on medium .</text>
+    <text x="26" y="96" fill="#10b981">undrift check  [PASS]  (34 files indexed, 0 finding(s))</text>
+    <text x="26" y="120" fill="#a8a29e">  target: .</text>
+    <text x="26" y="144" fill="#d6d3d1">no drift detected.</text>
+
+    <text x="26" y="190" fill="#fbbf24">$ echo "Updated \`src/facts.rs:28\`, added \`undrift --ghost-flag\`" | undrift claim -</text>
+    <text x="26" y="218" fill="#f97316">undrift claim  [HALLUCINATION_DETECTED]  (1/2 claims backed by workspace)</text>
+    <text x="26" y="250" fill="#10b981">  [OK  ] file-line   src/facts.rs:28                  exists (365 lines)</text>
+    <text x="26" y="274" fill="#ef4444">  [FAIL] cli-flag    undrift --ghost-flag             flag '--ghost-flag' not defined for 'undrift'</text>
+
+    <text x="26" y="320" fill="#fbbf24">$ undrift test</text>
+    <text x="26" y="346" fill="#10b981">undrift test: PASS (10/10 checks: 6 drift rules, claim verify/reject, SARIF 2.1.0, MCP stdio)</text>
+  </g>
+</svg>

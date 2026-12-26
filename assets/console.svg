@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300">
+  <rect width="880" height="300" rx="14" fill="#14110f" stroke="#292524" stroke-width="2"/>
+  <text x="34" y="42" fill="#fafaf9" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="18" font-weight="700">Cross-artifact truth verification in under 5 ms</text>
+  <text x="34" y="66" fill="#a8a29e" font-family="ui-monospace, Menlo, monospace" font-size="12.5">Single Rust stdlib binary · 0 external crates · SARIF 2.1.0 · stdio MCP · 20-agent plugin</text>
+
+  <rect x="34" y="92" width="250" height="174" rx="10" fill="#221912" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="52" y="122" fill="#fbbf24" font-family="ui-monospace, Menlo, monospace" font-size="13" font-weight="700">DOCS &amp; SKILLS</text>
+  <text x="52" y="148" fill="#fafaf9" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Path, Line &amp; Flag Drift</text>
+  <text x="52" y="176" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">DRIFT-PATH · DRIFT-FLAG</text>
+  <text x="52" y="198" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">DRIFT-SKILL frontmatter</text>
+  <text x="52" y="220" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">Levenshtein rename hints</text>
+  <text x="52" y="250" fill="#fcd34d" font-family="ui-monospace, Menlo, monospace" font-size="11.5">README / AGENTS / SKILL.md</text>
+
+  <rect x="315" y="92" width="250" height="174" rx="10" fill="#261812" stroke="#f97316" stroke-width="1.5"/>
+  <text x="333" y="122" fill="#f97316" font-family="ui-monospace, Menlo, monospace" font-size="13" font-weight="700">CONFIG &amp; MANIFESTS</text>
+  <text x="333" y="148" fill="#fafaf9" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Commands, Env &amp; Semver</text>
+  <text x="333" y="176" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">DRIFT-CMD (npm/make/cargo)</text>
+  <text x="333" y="198" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">DRIFT-ENV (.env.example)</text>
+  <text x="333" y="220" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">DRIFT-VERSION across JSON</text>
+  <text x="333" y="250" fill="#fdba74" font-family="ui-monospace, Menlo, monospace" font-size="11.5">plugin.json / Cargo / npm</text>
+
+  <rect x="596" y="92" width="250" height="174" rx="10" fill="#17241c" stroke="#10b981" stroke-width="1.5"/>
+  <text x="614" y="122" fill="#10b981" font-family="ui-monospace, Menlo, monospace" font-size="13" font-weight="700">AGENT STOP GATE</text>
+  <text x="614" y="148" fill="#fafaf9" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">undrift claim</text>
+  <text x="614" y="176" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">Verify agent replies and</text>
+  <text x="614" y="198" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">PR summaries against disk</text>
+  <text x="614" y="220" fill="#d6d3d1" font-family="ui-monospace, Menlo, monospace" font-size="12">before trusting or merging.</text>
+  <text x="614" y="250" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="11.5">exit 1 on false claim</text>
+</svg>
