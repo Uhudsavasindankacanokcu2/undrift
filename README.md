@@ -12,7 +12,7 @@ Deterministic cross-artifact truth verifier for documentation, AI agent skills, 
 [![Rust](https://img.shields.io/badge/rust-std%20only-DEA584?logo=rust&logoColor=white)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Benchmarks](benchmarks/RESULTS.md) · [Security advisories](https://github.com/Uhudsavasindankacanokcu2/undrift/security/advisories/new) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Benchmarks](benchmarks/RESULTS.md) · [Security advisories](https://github.com/Uhudsavasindankacanokcu2/undrift/security/advisories/new) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Sponsor](https://github.com/sponsors/Uhudsavasindankacanokcu2)
 
 <p align="center">
   <img src="assets/terminal.svg" alt="Verbatim undrift check, claim, and test output" width="880">

@@ -1,0 +1,16 @@
+name: Feature request
+description: Propose a new cross-artifact drift rule or agent hook integration for undrift
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Drift or hallucination pattern"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behavior"
+    validations:
+      required: true
