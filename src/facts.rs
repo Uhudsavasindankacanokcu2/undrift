@@ -23,6 +23,7 @@ pub struct RepoFacts {
     pub manifest_versions: BTreeMap<String, String>, // rel_path -> version
     pub code_routes: BTreeSet<String>,               // "METHOD /norm/path"
     pub openapi_routes: BTreeMap<String, (String, usize)>, // "METHOD /norm/path" -> (file, line)
+    pub sql_tables: BTreeMap<String, BTreeSet<String>>, // table_name -> {columns}
 }
 
 pub fn extract_facts(walk: &WalkResult) -> RepoFacts {
@@ -44,6 +45,7 @@ pub fn extract_facts(walk: &WalkResult) -> RepoFacts {
         match rf.kind {
             FileKind::Manifest => parse_manifest(rf, &mut facts),
             FileKind::Code => parse_code_facts(rf, &mut facts),
+            FileKind::Sql => parse_sql_migration(rf, &mut facts),
             _ => {}
         }
     }
@@ -789,4 +791,203 @@ fn extract_json_object_keys(block: &str) -> Vec<String> {
         }
     }
     keys
+}
+
+fn clean_sql_ident(raw: &str) -> String {
+    let t = raw
+        .trim()
+        .trim_end_matches(&[';', ',', '('][..])
+        .trim_matches(&['"', '`', '[', ']'][..]);
+    // Strip optional schema prefix like public.users -> users
+    let base = t.rsplit('.').next().unwrap_or(t);
+    base.trim_matches(&['"', '`', '[', ']'][..])
+        .to_ascii_lowercase()
+}
+
+fn parse_sql_migration(rf: &RepoFile, facts: &mut RepoFacts) {
+    // Strip -- single-line SQL comments and split by statements (';')
+    let mut cleaned = String::with_capacity(rf.content.len());
+    for line in rf.content.lines() {
+        let code = match line.find("--") {
+            Some(idx) => &line[..idx],
+            None => line,
+        };
+        cleaned.push_str(code);
+        cleaned.push('\n');
+    }
+
+    for stmt_raw in cleaned.split(';') {
+        let stmt = stmt_raw.trim();
+        if stmt.is_empty() {
+            continue;
+        }
+        let upper = stmt.to_ascii_uppercase();
+
+        if upper.starts_with("CREATE TABLE") {
+            if let Some(open) = stmt.find('(') {
+                let header = stmt[..open].trim();
+                let words: Vec<&str> = header.split_whitespace().collect();
+                if let Some(tbl_raw) = words.last() {
+                    let tbl = clean_sql_ident(tbl_raw);
+                    if !tbl.is_empty() {
+                        let cols = facts.sql_tables.entry(tbl).or_default();
+                        if let Some(close) = stmt.rfind(')') {
+                            if close > open {
+                                for col_def in split_top_level_commas(&stmt[open + 1..close]) {
+                                    let d = col_def.trim();
+                                    let du = d.to_ascii_uppercase();
+                                    if d.is_empty()
+                                        || du.starts_with("PRIMARY KEY")
+                                        || du.starts_with("FOREIGN KEY")
+                                        || du.starts_with("CONSTRAINT ")
+                                        || du.starts_with("UNIQUE")
+                                        || du.starts_with("CHECK")
+                                        || du.starts_with("INDEX ")
+                                        || du.starts_with("KEY ")
+                                    {
+                                        continue;
+                                    }
+                                    if let Some(first) = d.split_whitespace().next() {
+                                        let col = clean_sql_ident(first);
+                                        if !col.is_empty() {
+                                            cols.insert(col);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if upper.starts_with("DROP TABLE") {
+            let words: Vec<&str> = stmt.split_whitespace().collect();
+            if let Some(tbl_raw) = words
+                .iter()
+                .rev()
+                .find(|w| !matches!(w.to_ascii_uppercase().as_str(), "CASCADE" | "RESTRICT"))
+            {
+                let tbl = clean_sql_ident(tbl_raw);
+                facts.sql_tables.remove(&tbl);
+            }
+        } else if upper.starts_with("ALTER TABLE") {
+            let words: Vec<&str> = stmt.split_whitespace().collect();
+            if words.len() >= 5 {
+                let mut idx = 2usize;
+                if words.get(idx).is_some_and(|w| w.eq_ignore_ascii_case("IF"))
+                    && words
+                        .get(idx + 1)
+                        .is_some_and(|w| w.eq_ignore_ascii_case("EXISTS"))
+                {
+                    idx += 2;
+                }
+                if words
+                    .get(idx)
+                    .is_some_and(|w| w.eq_ignore_ascii_case("ONLY"))
+                {
+                    idx += 1;
+                }
+                let Some(tbl_raw) = words.get(idx) else {
+                    continue;
+                };
+                let tbl = clean_sql_ident(tbl_raw);
+                let action_start = idx + 1;
+                let rest_words = &words[action_start..];
+                if rest_words.len() >= 2 {
+                    let act = rest_words[0].to_ascii_uppercase();
+                    if act == "ADD" {
+                        let mut cidx = 1;
+                        if rest_words
+                            .get(cidx)
+                            .is_some_and(|w| w.eq_ignore_ascii_case("COLUMN"))
+                        {
+                            cidx += 1;
+                        }
+                        if rest_words
+                            .get(cidx)
+                            .is_some_and(|w| w.eq_ignore_ascii_case("IF"))
+                            && rest_words
+                                .get(cidx + 1)
+                                .is_some_and(|w| w.eq_ignore_ascii_case("NOT"))
+                            && rest_words
+                                .get(cidx + 2)
+                                .is_some_and(|w| w.eq_ignore_ascii_case("EXISTS"))
+                        {
+                            cidx += 3;
+                        }
+                        if let Some(col_raw) = rest_words.get(cidx) {
+                            let cu = col_raw.to_ascii_uppercase();
+                            if !matches!(
+                                cu.as_str(),
+                                "CONSTRAINT" | "PRIMARY" | "FOREIGN" | "UNIQUE" | "CHECK" | "INDEX"
+                            ) {
+                                let col = clean_sql_ident(col_raw);
+                                if !col.is_empty() {
+                                    facts.sql_tables.entry(tbl).or_default().insert(col);
+                                }
+                            }
+                        }
+                    } else if act == "DROP" {
+                        let mut cidx = 1;
+                        if rest_words
+                            .get(cidx)
+                            .is_some_and(|w| w.eq_ignore_ascii_case("COLUMN"))
+                        {
+                            cidx += 1;
+                        }
+                        if rest_words
+                            .get(cidx)
+                            .is_some_and(|w| w.eq_ignore_ascii_case("IF"))
+                            && rest_words
+                                .get(cidx + 1)
+                                .is_some_and(|w| w.eq_ignore_ascii_case("EXISTS"))
+                        {
+                            cidx += 2;
+                        }
+                        if let Some(col_raw) = rest_words.get(cidx) {
+                            let col = clean_sql_ident(col_raw);
+                            if let Some(cols) = facts.sql_tables.get_mut(&tbl) {
+                                cols.remove(&col);
+                            }
+                        }
+                    } else if act == "RENAME"
+                        && rest_words
+                            .get(1)
+                            .is_some_and(|w| w.eq_ignore_ascii_case("COLUMN"))
+                        && rest_words.len() >= 5
+                        && rest_words[3].eq_ignore_ascii_case("TO")
+                    {
+                        let old_c = clean_sql_ident(rest_words[2]);
+                        let new_c = clean_sql_ident(rest_words[4]);
+                        if let Some(cols) = facts.sql_tables.get_mut(&tbl) {
+                            cols.remove(&old_c);
+                            if !new_c.is_empty() {
+                                cols.insert(new_c);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < s.len() {
+        parts.push(&s[start..]);
+    }
+    parts
 }

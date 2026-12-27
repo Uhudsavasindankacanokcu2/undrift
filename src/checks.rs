@@ -45,12 +45,16 @@ pub fn run_checks(walk: &WalkResult, facts: &RepoFacts) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     for rf in &walk.files {
+        if walk.config.matches_ignore(&rf.rel_path) {
+            continue;
+        }
         match rf.kind {
             FileKind::Doc => {
                 check_doc_links_and_paths(rf, facts, &mut findings);
                 check_doc_commands(rf, facts, &mut findings);
                 check_doc_cli_flags(rf, facts, &mut findings);
                 check_skill_frontmatter(rf, &mut findings);
+                check_sql_doc_parity(rf, facts, &mut findings);
             }
             FileKind::Workflow => {
                 check_doc_commands(rf, facts, &mut findings);
@@ -62,6 +66,16 @@ pub fn run_checks(walk: &WalkResult, facts: &RepoFacts) -> Vec<Finding> {
     check_env_parity(walk, facts, &mut findings);
     check_manifest_versions(facts, &mut findings);
     check_routes(walk, facts, &mut findings);
+
+    // Apply optional .undrift.toml filters and severity overrides
+    findings.retain(|f| {
+        !walk.config.disable_rules.contains(&f.rule) && !walk.config.matches_ignore(&f.file)
+    });
+    for f in &mut findings {
+        if let Some(&sev) = walk.config.severity_overrides.get(&f.rule) {
+            f.severity = sev;
+        }
+    }
 
     findings.sort_by(|a, b| {
         b.severity
@@ -825,4 +839,109 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
         std::mem::swap(&mut prev, &mut curr);
     }
     prev[b.len()]
+}
+
+fn check_sql_doc_parity(rf: &RepoFile, facts: &RepoFacts, out: &mut Vec<Finding>) {
+    if facts.sql_tables.is_empty() {
+        return;
+    }
+    let mut in_fence = false;
+    for (idx, line) in rf.content.lines().enumerate() {
+        let ln = idx + 1;
+        if line.trim().starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        for span in extract_inline_backticks(line) {
+            let tok = span.trim();
+            if tok.contains(' ') || tok.contains('/') || tok.contains(':') || tok.contains('(') {
+                continue;
+            }
+            let Some((tbl_raw, col_raw)) = tok.split_once('.') else {
+                continue;
+            };
+            if col_raw.contains('.') || tbl_raw.is_empty() || col_raw.is_empty() {
+                continue;
+            }
+            let tbl = tbl_raw.to_ascii_lowercase();
+            let col = col_raw.to_ascii_lowercase();
+            if is_common_file_ext(&col) {
+                continue;
+            }
+            if !col
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                continue;
+            }
+            if let Some(cols) = facts.sql_tables.get(&tbl) {
+                if !cols.contains(&col) {
+                    let sugg = closest_set_match(&col, cols).map(|m| format!("{tbl}.{m}"));
+                    out.push(Finding {
+                        rule: "DRIFT-SQL".to_string(),
+                        severity: Severity::Medium,
+                        file: rf.rel_path.clone(),
+                        line: ln,
+                        message: format!(
+                            "Documented SQL column '{tbl}.{col}' does not exist in migrations for table '{tbl}'"
+                        ),
+                        evidence: tok.to_string(),
+                        suggestion: sugg,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn extract_inline_backticks(line: &str) -> Vec<&str> {
+    let mut spans = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let start = i + 1;
+            if let Some(end_rel) = line[start..].find('`') {
+                spans.push(&line[start..start + end_rel]);
+                i = start + end_rel + 1;
+                continue;
+            }
+            break;
+        }
+        i += 1;
+    }
+    spans
+}
+
+fn is_common_file_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "sql"
+            | "md"
+            | "rs"
+            | "go"
+            | "ts"
+            | "tsx"
+            | "js"
+            | "jsx"
+            | "py"
+            | "json"
+            | "toml"
+            | "yml"
+            | "yaml"
+            | "html"
+            | "css"
+            | "sh"
+            | "rb"
+            | "lock"
+            | "txt"
+            | "csv"
+            | "pdf"
+            | "docx"
+            | "png"
+            | "svg"
+    )
 }

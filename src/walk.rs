@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::config::UndriftConfig;
+
 const MAX_FILE_BYTES: u64 = 1024 * 1024; // 1 MiB
 
 #[derive(Debug, Clone)]
@@ -19,6 +21,7 @@ pub enum FileKind {
     Code,
     Manifest,
     Workflow,
+    Sql,
     Other,
 }
 
@@ -27,6 +30,7 @@ pub struct WalkResult {
     pub files: Vec<RepoFile>,
     pub all_files: BTreeMap<String, usize>, // rel_path -> line_count
     pub all_dirs: BTreeSet<String>,
+    pub config: UndriftConfig,
 }
 
 fn is_skip_dir(name: &str) -> bool {
@@ -86,6 +90,16 @@ pub fn classify_file(rel: &str) -> FileKind {
             | "swagger.json"
     ) {
         return FileKind::Manifest;
+    }
+    if lower.ends_with(".sql")
+        && (lower.starts_with("migrations/")
+            || lower.starts_with("db/")
+            || lower.starts_with("sql/")
+            || lower.starts_with("schema/")
+            || lower.contains("/migrations/")
+            || base == "schema.sql")
+    {
+        return FileKind::Sql;
     }
     if lower.ends_with(".md")
         || lower.ends_with(".mdc")
@@ -173,7 +187,11 @@ pub fn walk_repo(root: &Path) -> Result<WalkResult, String> {
         .canonicalize()
         .map_err(|e| format!("cannot resolve {}: {e}", root.display()))?;
     let pats = load_gitignore(&abs_root);
-    let mut result = WalkResult::default();
+    let config = UndriftConfig::load_from_root(&abs_root);
+    let mut result = WalkResult {
+        config,
+        ..Default::default()
+    };
     walk_dir(&abs_root, &abs_root, &pats, &mut result)?;
     result.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     Ok(result)

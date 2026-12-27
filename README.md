@@ -34,8 +34,10 @@ Markdown linters check formatting. Compilers check source files. Neither checks 
 5. **`DRIFT-VERSION`:** detects version skew across `Cargo.toml`, `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`, and `plugin.yaml`.
 6. **`DRIFT-SKILL`:** checks `SKILL.md` YAML frontmatter completeness (`name`, `description`).
 7. **`DRIFT-ROUTE`:** extracts registered HTTP handlers across Go, Rust, JS/TS, and Python and cross-checks `openapi.yaml`/`openapi.json` and documented HTTP endpoints.
-8. **`--fix-lines` & `--format github`:** repairs shifted `#Lstart-Lend` symbol anchors in place (`--dry-run` preview) and emits native GitHub Actions `::error`/`::warning` PR annotations.
-9. **`undrift claim` & `undrift hook stop`:** verifies AI agent replies and PR bodies against live disk state — or blocks hallucinated references automatically in Claude Code / Codex / Cursor `Stop` hooks with loop protection (`stop_hook_active`).
+8. **`DRIFT-SQL`:** replays `CREATE TABLE`, `ALTER TABLE` (`ADD`/`DROP`/`RENAME COLUMN`), and `DROP TABLE` across SQL migration files to flag stale documented `table.column` references.
+9. **`.undrift.toml` config:** optional root config supporting `ignore_paths`, `disable_rules`, and `[severity]` rule overrides.
+10. **`--fix-lines` & `--format github`:** repairs shifted `#Lstart-Lend` symbol anchors in place (`--dry-run` preview) and emits native GitHub Actions `::error`/`::warning` PR annotations.
+11. **`undrift claim` & `undrift hook stop`:** verifies AI agent replies and PR bodies against live disk state, or blocks hallucinated references automatically in Claude Code / Codex / Cursor `Stop` hooks with loop protection (`stop_hook_active`).
 
 <p align="center">
   <img src="assets/console.svg" alt="undrift verification surface and rules overview" width="880">

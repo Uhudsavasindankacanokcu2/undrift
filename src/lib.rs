@@ -1,5 +1,6 @@
 pub mod checks;
 pub mod claim;
+pub mod config;
 pub mod facts;
 pub mod fix;
 pub mod hook;
@@ -194,6 +195,46 @@ mod tests {
         assert!(
             new_readme.contains("src/server.rs#L6"),
             "expected shifted anchor updated to #L6: {new_readme}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn config_and_sql_drift_work_end_to_end() {
+        let dir = temp_workspace("sql-and-config");
+        write_rel(
+            &dir,
+            "migrations/001_init.sql",
+            "CREATE TABLE users (\n  id BIGINT PRIMARY KEY,\n  email TEXT NOT NULL,\n  legacy_token TEXT\n);\n",
+        );
+        write_rel(
+            &dir,
+            "migrations/002_drop_legacy.sql",
+            "ALTER TABLE users DROP COLUMN legacy_token;\nALTER TABLE users ADD COLUMN role TEXT NOT NULL;\n",
+        );
+        write_rel(
+            &dir,
+            "docs/schema.md",
+            "Users store `users.email`, `users.role`, and stale `users.legacy_token`.\n",
+        );
+        write_rel(&dir, "docs/archive/old.md", "Broken [old](src/gone.rs)\n");
+        write_rel(
+            &dir,
+            ".undrift.toml",
+            "ignore_paths = [\"docs/archive/*\"]\ndisable_rules = [\"DRIFT-ENV\"]\n\n[severity]\n\"DRIFT-SQL\" = \"high\"\n",
+        );
+
+        let walk = walk_repo(&dir).unwrap();
+        let facts = extract_facts(&walk);
+        let findings = run_checks(&walk, &facts);
+
+        let sql_f: Vec<_> = findings.iter().filter(|f| f.rule == "DRIFT-SQL").collect();
+        assert_eq!(sql_f.len(), 1, "expected 1 DRIFT-SQL finding: {findings:?}");
+        assert_eq!(sql_f[0].severity, crate::checks::Severity::High);
+        assert!(
+            !findings.iter().any(|f| f.file == "docs/archive/old.md"),
+            "ignored archive doc must not report findings"
         );
 
         let _ = fs::remove_dir_all(&dir);

@@ -414,8 +414,20 @@ fn cmd_self_test() -> i32 {
     );
     write("skills/demo/SKILL.md", "# missing frontmatter\n");
     write(
+        "migrations/001_users.sql",
+        "CREATE TABLE users (id INT PRIMARY KEY, email TEXT, old_col TEXT);\nALTER TABLE users DROP COLUMN old_col;\n",
+    );
+    write(
+        "docs/ignored/stale.md",
+        "[ignored](src/ignored_missing.rs)\n",
+    );
+    write(
+        ".undrift.toml",
+        "ignore_paths = [\"docs/ignored/*\"]\n\n[severity]\n\"DRIFT-SQL\" = \"high\"\n",
+    );
+    write(
         "README.md",
-        "[dead](src/missing.rs)\n[VerifyToken](src/lib.rs#L500)\n```sh\nnpm run nope\nmake nope\ncargo build --features nope\napp --ghost-flag\n```\n",
+        "[dead](src/missing.rs)\n[VerifyToken](src/lib.rs#L500)\nColumns: `users.email`, `users.old_col`\n```sh\nnpm run nope\nmake nope\ncargo build --features nope\napp --ghost-flag\n```\n",
     );
 
     let walk = walk_repo(&dir).unwrap();
@@ -431,10 +443,18 @@ fn cmd_self_test() -> i32 {
         "DRIFT-VERSION",
         "DRIFT-SKILL",
         "DRIFT-ROUTE",
+        "DRIFT-SQL",
     ] {
         if findings.iter().any(|f| f.rule == rule) {
             passed += 1;
         }
+    }
+    if !findings.iter().any(|f| f.file == "docs/ignored/stale.md")
+        && findings
+            .iter()
+            .any(|f| f.rule == "DRIFT-SQL" && f.severity == Severity::High)
+    {
+        passed += 1;
     }
 
     let ok_claim = verify_claims(
@@ -492,11 +512,11 @@ fn cmd_self_test() -> i32 {
     }
 
     let _ = fs::remove_dir_all(&dir);
-    if passed == 13 {
-        println!("undrift test: PASS (13/13 checks: 7 drift rules incl. DRIFT-ROUTE, --fix-lines, Stop hook, claim verify/reject, SARIF 2.1.0, MCP stdio)");
+    if passed == 15 {
+        println!("undrift test: PASS (15/15 checks: 8 drift rules incl. DRIFT-ROUTE & DRIFT-SQL, .undrift.toml config, --fix-lines, Stop hook, claim verify/reject, SARIF 2.1.0, MCP stdio)");
         0
     } else {
-        eprintln!("undrift test: FAIL ({passed}/13 checks passed)");
+        eprintln!("undrift test: FAIL ({passed}/15 checks passed)");
         1
     }
 }

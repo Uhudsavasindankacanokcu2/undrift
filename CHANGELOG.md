@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.0 - 2026-12-27
+
+- Added `DRIFT-SQL` rule parsing `CREATE TABLE`, `ALTER TABLE ... ADD/DROP/RENAME COLUMN`, and `DROP TABLE` across `migrations/*.sql`, `db/*.sql`, `sql/*.sql`, and `schema.sql` to catch stale documented `table.column` references (`Closes #3`).
+- Added optional root `.undrift.toml` configuration (`src/config.rs`) supporting `ignore_paths`, `disable_rules`, and `[severity]` rule overrides with zero external crates (`Closes #4`).
+- Expanded built-in `undrift test` suite from 13 to 15 checks.
+
 ## v1.1.0 — 2026-12-26
 
 - Added `DRIFT-ROUTE` cross-checking OpenAPI (`openapi.yaml`/`openapi.json`) and documented HTTP endpoints against Go, Rust, JS/TS, and Python route registrations.
